@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="bn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OshudhBishudh</title>
+<style>
+:root{--bg:#f6f2ea;--ink:#23201b;--card:#fffdf8;--line:#ddd3c2;--amber:#f2a73b;--green:#4cae78;--blue:#5b8fc7;--red:#d9483b}
+@media(prefers-color-scheme:dark){:root{--bg:#1d1b18;--ink:#f1ebe0;--card:#27241f;--line:#3c372f}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans Bengali",system-ui,sans-serif}
+header{display:flex;gap:8px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}
+header b{flex:1;font-size:18px}button,input,select{font:inherit;color:inherit}
+button{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:8px 14px;cursor:pointer}
+button.on{background:var(--ink);color:var(--bg)}button:focus-visible,input:focus-visible{outline:3px solid var(--blue)}
+#senior{height:calc(100vh - 56px);display:flex;align-items:center;justify-content:center;transition:background .6s}
+#orb{width:min(62vmin,420px);height:min(62vmin,420px);border-radius:50%;background:var(--blue);animation:breathe 4s ease-in-out infinite;transition:background .5s}
+#senior.speaking #orb{background:var(--amber);animation-duration:1.6s}#senior.listening #orb{background:var(--green);animation-duration:2.2s}
+#senior.alert{background:rgba(217,72,59,.18)}#senior.alert #orb{background:var(--red);animation-duration:.9s}
+#senior.ok{background:rgba(76,174,120,.2)}
+@keyframes breathe{50%{transform:scale(1.12)}}@media(prefers-reduced-motion:reduce){#orb{animation:none}}
+#guardian{display:none;max-width:1000px;margin:0 auto;padding:16px;gap:16px;grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px}
+.card h3{margin:0 0 8px}table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line);font-size:14px}
+input[type=text],input[type=tel]{width:100%;padding:8px;margin:3px 0 8px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+.pill{padding:2px 10px;border-radius:99px;font-size:13px}.taken{background:#cfeedd;color:#1c5a37}.due{background:#f8e3b8;color:#6d4a05}
+.tag{background:#f8d5d0;color:#7a1f16}.log{max-height:220px;overflow:auto;font-size:14px}.log div{padding:3px 0;border-bottom:1px dashed var(--line)}
+#modal{display:none;position:fixed;inset:0;background:rgba(0,0,0,.6);align-items:center;justify-content:center;z-index:9}
+#modal .box{background:var(--card);border:4px solid var(--red);border-radius:16px;padding:20px;max-width:480px;animation:flash 1s steps(2) infinite}
+@keyframes flash{50%{border-color:transparent}}
+.row{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0}.warn{background:#f8e3b8;color:#6d4a05;padding:8px;border-radius:8px;margin-bottom:8px}
+</style></head><body>
+<header><b>ওষুধবিশুদ্ধ · OshudhBishudh</b>
+<button id="bSenior" class="on">Senior voice</button><button id="bGuard">Guardian dashboard</button></header>
+
+<main id="senior" aria-label="Tap to talk"><div id="orb" role="button" aria-label="Tap and ask about your medicine"></div></main>
+
+<section id="guardian">
+ <div class="card"><h3>1. Prescription</h3>
+  <input type="file" accept="image/*" id="rx"><div class="row"><button id="ocr">Read prescription (mock OCR)</button></div>
+  <table id="meds"><tr><td>No medicines yet. Upload a photo and tap Read.</td></tr></table></div>
+ <div class="card"><h3>Emergency contacts</h3>
+  <label>Primary guardian<input type="tel" id="c_guardian" placeholder="+91 ..."></label>
+  <label>Family doctor<input type="tel" id="c_doctor" placeholder="+91 ..."></label>
+  <label>Nearest hospital helpline<input type="tel" id="c_hospital" placeholder="+91 ..."></label>
+  <button id="saveC">Save contacts</button></div>
+ <div class="card"><h3>Status</h3><div id="needs"></div><h4>Symptoms</h4><div id="symp" class="log"></div></div>
+ <div class="card"><h3>Activity log</h3><div id="log" class="log"></div></div>
+ <div class="card"><h3>Demo panel</h3><div id="cfg" class="warn" style="display:none"></div>
+  <div class="row"><button id="simLunch">Simulate lunch check-in</button><button id="simNone">Simulate no response</button><button id="reset">Reset</button></div>
+  <label>Type what the senior says<input type="text" id="say" placeholder="Hyan, kheye niyechi"></label>
+  <label>Speech confidence: <span id="cv">95</span>%<input type="range" id="conf" min="30" max="100" value="95"></label>
+  <div class="row"><button id="send">Send as senior</button><button id="noise">Send 0.3s noise burst</button></div>
+  <div id="tr" class="log"></div></div>
+</section>
+
+<div id="modal"><div class="box"><h2 style="color:var(--red);margin-top:0">EMERGENCY ESCALATION</h2><div id="mbody"></div><button id="ack">Acknowledge</button></div></div>
+<script src="nlu.js"></script>
+<script>
+const $=id=>document.getElementById(id), SENIOR=$('senior');
+const post=(p,b)=>fetch('/api/'+p,{method:'POST',body:JSON.stringify(b||{})}).then(r=>r.json());
+const SAY={ // spoken in Bangla script; roman shown in guardian transcript
+ lunch:['দাদু, দুপুরের ভাত খাওয়া হয়েছে?','Dadu, dupurer bhaat khawa hoyeche?'],
+ snooze:['ঠিক আছে, ভাত খেয়ে নিলে আমাকে বলো। আমি ২০ মিনিট পর আবার জিজ্ঞেস করব।','Thik ache, bhaat kheye nile amake bolo. Ami 20 minute por abar jiggesh korbo.'],
+ pills:['ভালো। এবার খাওয়ার পরের সাদা গোল ট্যাবলেটটা আর লাল ক্যাপসুলটা জল দিয়ে খেয়ে নাও। খাওয়া হলে আমাকে বলো।','Bhalo. Ebar khawar porer shada gol tablet-ta ar lal capsule-ta jol diye kheye nao. Khawa hole amake bolo.'],
+ done:['খুব ভালো। এবার একটু বিশ্রাম নাও।','Khub bhalo. Ebar ektu bishram nao.'],
+ sym:['আমি এটা নোট করে রাখলাম আর তোমার ছেলেকে পাঠিয়ে দিচ্ছি। তুমি একটু শুয়ে থাকো।','Ami eta note kore rakhlam ar tomar chele-ke pathiye dichhi. Tumi ektu shuye thako.'],
+ sos:['চিন্তা কোরো না, আমি এখনই তোমার ছেলেকে আর ডাক্তারবাবুকে ফোন করছি।','Chinta koro na, ami ekhoni tomar chele-ke ar daktarbabu-ke phone korchi.'],
+ unsure:['আমি ঠিক বুঝতে পারিনি দাদু—তুমি কি বললে যে ওষুধটা খেয়েছ? হ্যাঁ বা না বলো।','Ami thik bujhte parini dadu—tumi ki bolle je oshudh-ta kheyecho? Hyan ba na bolo.'],
+ taken:t=>['হ্যাঁ দাদু, তুমি '+t+'-তে ট্যাবলেটটা খেয়েছ। এখন আর খেতে হবে না।','Hyan dadu, tumi '+t+'-te tablet-ta kheyecho. Ekhon ar khete hobe na.'],
+ notyet:['না দাদু, এখনও খাওয়া হয়নি। ভাত খেয়ে সাদা গোল ট্যাবলেটটা খেয়ে নাও।','Na dadu, ekhono khawa hoyni. Bhaat kheye shada gol tablet-ta kheye nao.'],
+};
+// ---- conversation engine ----
+const E={stage:'idle',retries:0,unclear:0,snooze:null,rec:null,silence:null,wait:null,speechStart:0};
+const MIN_SPEECH_MS=600, END_SILENCE_MS=2500, CONF_MIN=.75, WAIT_MS=12000;
+function setMode(m){SENIOR.className=(m==='ok'?'ok':m==='alert'?'alert':m)}
+function pickVoice(){const vs=speechSynthesis.getVoices();
+  const bn=vs.find(v=>/^bn/i.test(v.lang));if(bn)return{voice:bn,bn:true};
+  const en=vs.find(v=>/^en[-_]IN/i.test(v.lang))||vs.find(v=>/^hi/i.test(v.lang))||vs.find(v=>/^en/i.test(v.lang));
+  return{voice:en||null,bn:false}}
+function speak(line){return new Promise(res=>{
+  setMode('speaking');post('say',{who:'App',text:line[1]});
+  const done=()=>{if(!SENIOR.classList.contains('alert'))setMode('');res()};
+  if(!('speechSynthesis' in window))return setTimeout(done,1500);
+  const v=pickVoice(),u=new SpeechSynthesisUtterance(v.bn?line[0]:line[1]); // no Bangla voice: read romanized text with an English-India voice
+  u.lang=v.voice?v.voice.lang:(v.bn?'bn-IN':'en-IN');if(v.voice)u.voice=v.voice;u.rate=v.bn?.85:.8;u.onend=done;u.onerror=done;
+  speechSynthesis.cancel();speechSynthesis.speak(u);setTimeout(done,9000);});}
+function chime(){try{const a=new AudioContext(),o=a.createOscillator(),g=a.createGain();o.frequency.value=660;o.connect(g);g.connect(a.destination);g.gain.setValueAtTime(.15,a.currentTime);g.gain.exponentialRampToValueAtTime(.001,a.currentTime+1);o.start();o.stop(a.currentTime+1)}catch{}}
+async function startLunch(){clearTimeout(E.snooze);E.retries=0;E.unclear=0;chime();E.stage='lunch';await speak(SAY.lunch);listen()}
+function listen(){
+  clearTimeout(E.wait);const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+  if(SR){const r=E.rec=new SR();r.lang='bn-IN';r.continuous=true;r.interimResults=true;let txt='',conf=1;
+    r.onspeechstart=()=>E.speechStart=Date.now();
+    r.onresult=e=>{clearTimeout(E.silence);txt='';for(const x of e.results){txt+=x[0].transcript+' ';conf=x[0].confidence||conf}
+      E.silence=setTimeout(()=>{r.stop();hear(txt,conf,Date.now()-E.speechStart)},END_SILENCE_MS)}; // wait 2.5s so pauses aren't cut off
+    r.onend=()=>{};try{r.start()}catch{}}
+  setMode('listening');E.wait=setTimeout(noResponse,WAIT_MS);}
+async function noResponse(){ // no speech heard
+  try{E.rec&&E.rec.stop()}catch{}
+  if(E.stage==='idle'||E.stage==='snoozed')return;
+  if(++E.retries>=3)return escalate('No response after 2 check-in retries');
+  await speak(E.stage==='pills'?SAY.pills:SAY.lunch);listen()}
+async function hear(text,conf,dur){
+  clearTimeout(E.wait);clearTimeout(E.silence);try{E.rec&&E.rec.stop()}catch{}
+  if(dur<MIN_SPEECH_MS){listen();return} // VAD: ignore non-speech bursts <0.6s (fan, TV, cooker)
+  post('say',{who:'Senior ('+Math.round(conf*100)+'%)',text});
+  const {intent,symptom}=classify(text);
+  if(intent==='DISTRESS')return escalate('Senior reported: '+text);
+  if(intent==='REPORT_SYMPTOM'){await post('symptom',{tag:symptom,said:text});await speak(SAY.sym);return finish()}
+  if(intent==='CHECK_DOSE')return checkDose();
+  const needsDose=intent==='CONFIRM_DOSE'||intent==='DENY';
+  if(conf<CONF_MIN||intent==='UNKNOWN'||intent==='NONE'){ // never log a dose on uncertain audio
+    if(++E.unclear>=2){await post('needs-check',{why:'Could not understand senior after 2 attempts'});E.unclear=0;await speak(SAY.unsure);return finish()}
+    E.pending=true;await speak(SAY.unsure);return listen()}
+  E.unclear=0;
+  if(E.stage==='lunch'){
+    if(intent==='DENY'){await speak(SAY.snooze);E.stage='snoozed';setMode('');E.snooze=setTimeout(startLunch,20*60*1000);return}
+    if(intent==='CONFIRM_DOSE'){E.stage='pills';await speak(SAY.pills);return listen()}}
+  if(E.stage==='pills'&&intent==='CONFIRM_DOSE'){await post('dose',{slot:'lunch'});await speak(SAY.done);setMode('ok');setTimeout(()=>setMode(''),3000);return finish()}
+  if(E.stage==='pills'&&intent==='DENY'){await speak(SAY.pills);return listen()}
+  finish()}
+function finish(){E.stage='idle';E.retries=0;if(!SENIOR.classList.contains('alert'))setMode('')}
+async function checkDose(){const s=await fetch('/api/state').then(r=>r.json());
+  const t=s.taken.amlo;await speak(t?SAY.taken(t):SAY.notyet);finish()}
+async function escalate(reason){
+  setMode('alert');E.stage='idle';
+  const gps=await new Promise(r=>navigator.geolocation?navigator.geolocation.getCurrentPosition(p=>r(p.coords.latitude.toFixed(4)+', '+p.coords.longitude.toFixed(4)),()=>r(null),{timeout:2000}):r(null));
+  await post('escalate',{reason,gps});speak(SAY.sos)}
+// tap anywhere on senior screen = ask a question
+SENIOR.onclick=()=>{if(E.stage==='idle'){E.stage='ask';speak(['বলো দাদু, শুনছি।','Bolo dadu, shunchi.']).then(listen)}};
+// ---- guardian UI ----
+$('bSenior').onclick=()=>show(0);$('bGuard').onclick=()=>show(1);
+function show(g){SENIOR.style.display=g?'none':'flex';$('guardian').style.display=g?'grid':'none';$('bSenior').classList.toggle('on',!g);$('bGuard').classList.toggle('on',!!g)}
+$('ocr').onclick=()=>post('ocr').then(render);
+$('saveC').onclick=()=>post('contacts',{guardian:$('c_guardian').value,doctor:$('c_doctor').value,hospital:$('c_hospital').value}).then(render);
+$('simLunch').onclick=()=>{show(0);startLunch()};$('simNone').onclick=()=>{E.stage='lunch';E.retries=1;noResponse()};
+$('reset').onclick=()=>{E.stage='idle';SENIOR.className='';post('reset').then(render)};
+$('conf').oninput=e=>$('cv').textContent=e.target.value;
+$('send').onclick=()=>{const v=$('say').value;if(v){hear(v,$('conf').value/100,1500);$('say').value=''}};
+$('noise').onclick=()=>hear('hmm',.9,300);
+$('ack').onclick=()=>{post('ack').then(render);setMode('')};
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+function render(s){
+  $('meds').innerHTML='<tr><th>Medicine</th><th>Looks like</th><th>When</th><th></th></tr>'+(s.meds.length?s.meds.map(m=>`<tr><td>${esc(m.name)}</td><td>${esc(m.look)}</td><td>after ${esc(m.slot)}</td><td><span class="pill ${s.taken[m.id]?'taken':'due'}">${s.taken[m.id]?'Taken ('+esc(s.taken[m.id])+')':'Due'}</span></td></tr>`).join(''):'<tr><td>No medicines yet. Upload a photo and tap Read.</td></tr>');
+  $('log').innerHTML=s.log.map(l=>`<div><b>${esc(l.t)}</b> ${esc(l.msg)}</div>`).join('')||'Nothing yet.';
+  $('symp').innerHTML=s.symptoms.map(x=>`<div><span class="pill tag">${esc(x.tag)}</span> ${esc(x.t)}</div>`).join('')||'No symptoms logged.';
+  $('needs').innerHTML=s.needsCheck?`<div class="warn">Needs check-in (${esc(s.needsCheck.t)}): ${esc(s.needsCheck.why)} <button onclick="post('clear-check').then(render)">Done</button></div>`:'<span class="pill taken">All clear</span>';
+  $('tr').innerHTML=s.transcript.map(x=>`<div><b>${esc(x.who)}</b>: ${esc(x.text)}</div>`).join('');
+  for(const k of ['guardian','doctor','hospital'])if(document.activeElement!==$('c_'+k)&&s.contacts[k])$('c_'+k).value=s.contacts[k];
+  const a=s.alert;$('modal').style.display=a?'flex':'none';
+  if(a){if(!SENIOR.classList.contains('alert'))SENIOR.classList.add('alert');
+    $('mbody').innerHTML=`<p>${esc(a.reason)}</p><p>${new Date(a.t).toLocaleString()} · GPS ${esc(a.gps)}</p>`+a.calls.map(c=>`<p><b>${esc(c.who)}</b> ${esc(c.num)}<br>${esc(c.status)}</p>`).join('')}}
+const poll=()=>fetch('/api/state').then(r=>r.json()).then(render).catch(()=>{});
+poll();setInterval(poll,2000);
+fetch('/api/config').then(r=>r.json()).then(c=>{if(!c.wisprKeySet){$('cfg').style.display='block';$('cfg').textContent='Wispr key not set: using browser speech recognition. Typed input works without a mic.'}});
+if('speechSynthesis' in window){speechSynthesis.onvoiceschanged=()=>{};setTimeout(()=>{if(!pickVoice().bn){const c=$('cfg');c.style.display='block';c.textContent=(c.textContent?c.textContent+' ':'')+'No Bangla voice installed: speaking romanized Bangla with an English voice.'}},1500)}
+</script></body></html>
