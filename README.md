@@ -105,11 +105,6 @@ The project is designed around a full-stack architecture combining voice interac
 - **Speech Interaction:** Bangla voice input and text-to-speech responses.
 - **Prescription Processing:** OCR-based prescription extraction (prototype implementation).
 - **Intelligent Processing:** Intent recognition, medication state management, and confidence-based confirmation.
-- **Backend:** [Add backend technology]
-- **Frontend:** [Add frontend technology]
-- **Database:** [Add database technology]
-
-*Note: Replace the technology placeholders with the actual technologies used in the implementation. Mock services and simulated workflows are identified as prototype components.*
 
 ## 📊 Expected Impact
 
